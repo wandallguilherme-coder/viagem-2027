@@ -126,9 +126,9 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .quick button b{font-size:19px;line-height:1.1}
 .quick button span{font-size:11.5px;color:var(--dim);font-weight:600}
 .quick button i{font-style:normal;font-size:11px;color:var(--dim2);font-variant-numeric:tabular-nums}
-.stepper{width:46px;height:46px;border-radius:14px;font-size:22px;font-weight:600;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--txt)}
-.stepper.plus{background:linear-gradient(135deg,var(--acc),#5aa8ea);color:#06121f;border:0}
-.stepper:active{transform:scale(.93)}
+.bagrow{padding:11px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.bagrow:last-child{border-bottom:0}
+input.kg{width:96px;flex:0 0 96px;text-align:right;padding:9px 11px;font-weight:650;font-variant-numeric:tabular-nums}
 .catrow{display:flex;justify-content:space-between;font-size:13px;padding:7px 0 2px}
 .sync{font-size:11.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line)}
 .sync.ok{color:var(--good);border-color:rgba(111,227,176,.35);background:rgba(111,227,176,.1)}
@@ -255,26 +255,13 @@ details.cfg summary::-webkit-details-marker{display:none}
     </div>
 
     <div class="card" style="margin-bottom:12px">
-      <div class="row between"><div class="tiny">🍷 Vinho e bagagem</div><span class="small muted" id="bagWho"></span></div>
-      <div class="row between" style="margin:14px 0 2px;align-items:center">
-        <div>
-          <div class="small muted">Garrafas compradas</div>
-          <div style="font-size:32px;font-weight:700;letter-spacing:-.03em" id="bagN">0</div>
-        </div>
-        <div class="row" style="gap:8px" id="bagCtrl">
-          <button class="stepper" onclick="bag(-1)">−</button>
-          <button class="stepper plus" onclick="bag(1)">+</button>
-        </div>
+      <div class="row between"><div class="tiny">🧳 Peso das bagagens</div><span class="small muted">23 kg por pessoa</span></div>
+      <div id="bagRows" style="margin-top:6px"></div>
+      <div style="margin-top:14px;padding-top:13px;border-top:1px solid rgba(255,255,255,.1)">
+        <div class="row between small"><span class="muted">Total do grupo</span><b id="bagAllTxt"></b></div>
+        <div class="bar" style="margin-top:7px"><i id="bagAllBar" style="width:0%"></i></div>
+        <p class="small muted" style="margin:11px 0 0" id="bagTip"></p>
       </div>
-      <div class="f2" id="bagInputs" style="margin-top:12px">
-        <div><label>Malas sem compras (kg)</label><input id="bagBase" type="number" step="0.5" oninput="saveBag()"></div>
-        <div><label>Outras compras (kg)</label><input id="bagExtra" type="number" step="0.5" oninput="saveBag()"></div>
-      </div>
-      <div style="margin-top:15px">
-        <div class="row between small"><span class="muted" id="bagTxt"></span><b id="bagPct"></b></div>
-        <div class="bar" style="margin-top:7px"><i id="bagBar" style="width:0%"></i></div>
-      </div>
-      <p class="small muted" style="margin:11px 0 0">Franquia de 23 kg por pessoa, 46 kg por casal. Uma garrafa com embalagem pesa cerca de 1,3 kg.</p>
     </div>
 
     <div class="row" style="gap:8px;margin-bottom:12px">
@@ -574,7 +561,9 @@ const g=id=>document.getElementById(id);
 const ls=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
 const ss=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let EXP=ls(LS.exp,[]), CHKD=ls(LS.chk,{}), RATES=ls(LS.rates,{CHF:6.55,EUR:6.15,at:null}), CFG=ls(LS.cfg,{url:''}), QUEUE=ls(LS.q,[]);
-let BAG=ls(LS.bag,{gb:{n:0,base:30,extra:0},pais:{n:0,base:30,extra:0}});
+const PEOPLE=[['gui','Guilherme'],['bren','Brenda'],['deise','Deise'],['luciano','Luciano']];
+let BAG=ls(LS.bag,{gui:0,bren:0,deise:0,luciano:0});
+if(typeof BAG.gui!=='number')BAG={gui:0,bren:0,deise:0,luciano:0};
 let wallet='gb', curFrom='CHF', lang='de';
 
 function toast(m){const t=g('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('on'),2400)}
@@ -683,7 +672,7 @@ function toggleAll(){allOpen=!allOpen;document.querySelectorAll('.day').forEach(
 /* =========================================================
    6. GASTOS
    ========================================================= */
-function setWallet(w){wallet=w;document.querySelectorAll('.tabs [data-w]').forEach(b=>b.classList.toggle('on',b.dataset.w===w));g('whoWrap').classList.toggle('hide',w!=='all');renderExp();renderBag()}
+function setWallet(w){wallet=w;document.querySelectorAll('.tabs [data-w]').forEach(b=>b.classList.toggle('on',b.dataset.w===w));g('whoWrap').classList.toggle('hide',w!=='all');renderExp()}
 function toBRL(v,c){return c==='BRL'?v:v*(RATES[c]||1)}
 function walletOf(e){return e.w}
 
@@ -711,25 +700,50 @@ function quickAdd(i){
   renderExp(); toast(q[0]+' '+q[1]+' · '+q[2]+' '+q[3].toFixed(2)); flush();
 }
 
-/* ---- vinho e bagagem ---- */
-function bagKey(){return wallet==='all'?null:wallet}
-function bag(d){const k=bagKey();if(!k)return;BAG[k].n=Math.max(0,BAG[k].n+d);ss(LS.bag,BAG);renderBag()}
-function saveBag(){const k=bagKey();if(!k)return;BAG[k].base=parseFloat(g('bagBase').value)||0;BAG[k].extra=parseFloat(g('bagExtra').value)||0;ss(LS.bag,BAG);renderBag()}
-function renderBag(){
-  const k=bagKey(), data=k?[BAG[k]]:[BAG.gb,BAG.pais], ppl=k?2:4, lim=23*ppl;
-  const n=data.reduce((s,b)=>s+b.n,0);
-  const kg=data.reduce((s,b)=>s+(b.base||0)+(b.extra||0),0)+n*1.3;
-  g('bagN').textContent=n;
-  g('bagWho').textContent=k?(k==='gb'?'Gui & Brenda':'Pais'):'os dois casais somados';
-  g('bagCtrl').classList.toggle('hide',!k);
-  g('bagInputs').classList.toggle('hide',!k);
-  if(k){g('bagBase').value=BAG[k].base;g('bagExtra').value=BAG[k].extra}
-  const over=kg>lim;
-  g('bagBar').style.width=Math.min(100,kg/lim*100)+'%';
-  g('bagBar').style.background=over?'linear-gradient(90deg,#ff8a8a,#ff5f5f)':(kg>lim*.9?'linear-gradient(90deg,var(--warm),#ff9d5c)':'linear-gradient(90deg,var(--acc),var(--pink))');
-  g('bagTxt').textContent=kg.toFixed(1).replace('.',',')+' kg de '+lim+' kg';
-  g('bagPct').textContent=over?'excesso de '+(kg-lim).toFixed(1).replace('.',',')+' kg':'folga de '+(lim-kg).toFixed(1).replace('.',',')+' kg';
-  g('bagPct').style.color=over?'var(--bad)':(kg>lim*.9?'var(--warm)':'var(--good)');
+/* ---- peso das bagagens, por pessoa ---- */
+const LIM=23;
+function kgTxt(n){return n.toFixed(1).replace('.',',')+' kg'}
+function saveBag(k,v){BAG[k]=Math.max(0,parseFloat(v)||0);ss(LS.bag,BAG);renderBag(true)}
+function renderBag(keepFocus){
+  const total=PEOPLE.reduce((s,[k])=>s+(BAG[k]||0),0), lim=LIM*PEOPLE.length;
+  if(!keepFocus){
+    g('bagRows').innerHTML=PEOPLE.map(([k,nome])=>{
+      const v=BAG[k]||0;
+      return '<div class="bagrow"><div class="row between" style="align-items:center">'+
+        '<div class="grow"><div style="font-weight:620;font-size:14.5px">'+nome+'</div>'+
+        '<div class="small" id="bg-l-'+k+'"></div></div>'+
+        '<input class="kg" id="bg-'+k+'" type="number" step="0.5" inputmode="decimal" value="'+v+'" oninput="saveBag(\''+k+'\',this.value)">'+
+        '</div><div class="bar" style="margin-top:6px"><i id="bg-b-'+k+'"></i></div></div>';
+    }).join('');
+  }
+  PEOPLE.forEach(([k,nome])=>{
+    const v=BAG[k]||0, over=v>LIM, near=v>LIM*.9;
+    const bar=g('bg-b-'+k), lab=g('bg-l-'+k);
+    bar.style.width=Math.min(100,v/LIM*100)+'%';
+    bar.style.background=over?'linear-gradient(90deg,#ff8a8a,#ff5f5f)':(near?'linear-gradient(90deg,var(--warm),#ff9d5c)':'linear-gradient(90deg,var(--acc),var(--pink))');
+    lab.textContent=over?'excesso de '+kgTxt(v-LIM):'folga de '+kgTxt(LIM-v);
+    lab.style.color=over?'var(--bad)':(near?'var(--warm)':'var(--dim2)');
+  });
+  const over=total>lim;
+  g('bagAllTxt').textContent=kgTxt(total)+' de '+lim+' kg';
+  g('bagAllTxt').style.color=over?'var(--bad)':'var(--txt)';
+  const ab=g('bagAllBar');
+  ab.style.width=Math.min(100,total/lim*100)+'%';
+  ab.style.background=over?'linear-gradient(90deg,#ff8a8a,#ff5f5f)':'linear-gradient(90deg,var(--acc),var(--pink))';
+
+  const cheios=PEOPLE.filter(([k])=>(BAG[k]||0)>LIM), folga=PEOPLE.filter(([k])=>(BAG[k]||0)<LIM-1);
+  let tip;
+  if(cheios.length&&folga.length){
+    tip='⚠️ '+cheios.map(p=>p[1]).join(' e ')+' passou dos 23 kg. Dá para remanejar até '+
+        kgTxt(folga.reduce((s,[k])=>s+(LIM-(BAG[k]||0)),0))+' para a mala de '+folga.map(p=>p[1]).join(', ')+'.';
+  } else if(cheios.length){
+    tip='⚠️ Excesso de bagagem em '+cheios.map(p=>p[1]).join(' e ')+' e ninguém do grupo tem folga. Excesso na Air Europa costuma custar bem caro no balcão.';
+  } else if(total===0){
+    tip='Pese as malas em casa antes de sair e vá atualizando aqui durante a viagem — a última pesagem que importa é a de Milão, com o vinho dentro.';
+  } else {
+    tip='✓ Todo mundo dentro da franquia. Vale repesar em Milão, depois das compras de vinho.';
+  }
+  g('bagTip').textContent=tip;
 }
 
 function delExp(id){
